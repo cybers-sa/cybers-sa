@@ -469,10 +469,13 @@ const ENK=Object.keys(EN).sort((a,b)=>b.length-a.length),ENRE=new RegExp('(?<![\
 
 /* ---- تعبئة الوظيفة من نص ---- */
 const AR_D='٠١٢٣٤٥٦٧٨٩';
-function parseJobs(t){t=t.replace(/[٠-٩]/g,d=>AR_D.indexOf(d)).replace(/[*\u200e\u200f]/g,'');const L=t.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),H={org:'',city:''},J=[];let cur=null;
+function parseJobs(t){t=t.replace(/[٠-٩]/g,d=>AR_D.indexOf(d)).replace(/[*\u200e\u200f]/g,'');const L=t.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),H={org:'',city:''},J=[],Q=[];let cur=null,inQ=false;
  const val=(ln,re)=>{const m=ln.match(re);return m&&m[1]&&!/[\/_]/.test(m[1])?m[1].trim():m?'':null};
- for(const raw of L){const ln=raw.replace(/^[-•*●▪•]\s*/,''),nm=raw.match(/^(\d{1,2})\s*(?:[.)،]|-(?!\s*\d))\s*(.+)$/);
-  if(nm){cur={title:nm[2].replace(/^(المسمى الوظيفي|المسمى|الوظيفة)\s*[:：]?\s*/,'').replace(/[:：]\s*$/,'').trim(),lines:[]};J.push(cur);continue}
+ for(const raw of L){const ln=raw.replace(/^[-•*●▪•]\s*/,''),nm=raw.match(/^(\d{1,2})\s*(?:[.)،]|-(?!\s*\d))\s*(.+)$/),qt=(nm?nm[2]:ln).trim(),isQ=/^(هل|ما هي|ما هو|كم|متى|أين)\s/.test(qt)||/[؟?]\s*$/.test(qt);
+   if(/^(أسئلة|اسئلة|الأسئلة)/.test(ln)&&!nm){inQ=true;continue}
+   if(isQ&&(nm||inQ||!cur||/^هل\s/.test(qt))){inQ=true;Q.push(qt);continue}
+   if(inQ&&!nm)continue;
+   if(nm){inQ=false;cur={title:nm[2].replace(/^(المسمى الوظيفي|المسمى|الوظيفة)\s*[:：]?\s*/,'').replace(/[:：]\s*$/,'').trim(),lines:[]};J.push(cur);continue}
   if(/[:：]\s*$/.test(ln)||/^[_\s]+$/.test(ln))continue;
   const kv=ln.match(/^([^:：]{2,30})[:：]\s*(.+)$/),loc=ln.match(/^(?:مقر العمل|مكان العمل|الموقع|المدينة)\s*[:：]?\s*(.+)$/);
   if(!cur){if(loc){H.city=loc[1].trim()}else if(kv&&/الجهة|المنشأة|الشركة/.test(kv[1])){H.org=kv[2].trim()}else if(!H.org&&!kv){H.org=ln}else if(H.org&&!kv&&!loc){cur={title:ln,lines:[]};J.push(cur)}}
@@ -486,9 +489,9 @@ function parseJobs(t){t=t.replace(/[٠-٩]/g,d=>AR_D.indexOf(d)).replace(/[*\u20
    cur.lines.push(ln)}}
  return J.filter(j=>j.title).map(j=>{const cityTxt=j.city||H.city,ck=Object.keys(C).find(k=>k!='o'&&cityTxt.includes(C[k])),ex=j.lines.find(l=>/خبرة|الخبرة/.test(l)&&!/_/.test(l))||'',n=(ex.match(/\d+(?:\.\d+)?/g)||[]).map(Number);
   let exp='',ry=0;if(n.length>=2){exp=n[0]+'-'+n[1];ry=n[0]}else if(n.length==1){exp=n[0]+'+';ry=n[0]}
-  return{title_ar:j.title,org:H.org,city:cityTxt?(ck||'x'):'r',place:cityTxt&&!ck?cityTxt:'',mode:j.mode||'onsite',kind:j.kind||'full',exp,ryears:ry,rkw:j.kw||'',deadline:j.deadline||'',link:j.link||'',desc_ar:j.lines.map(l=>'• '+l).join('\n')}})}
+  return{q:Q.slice(0,10),title_ar:j.title,org:H.org,city:cityTxt?(ck||'x'):'r',place:cityTxt&&!ck?cityTxt:'',mode:j.mode||'onsite',kind:j.kind||'full',exp,ryears:ry,rkw:j.kw||'',deadline:j.deadline||'',link:j.link||'',desc_ar:j.lines.map(l=>'• '+l).join('\n')}})}
 let PJ=[];
-function pjFill(i){const j=PJ[i];if(!j)return;jfill(null);$('#j_title_ar').value=j.title_ar;$('#j_org').value=j.org;$('#j_city').value=j.city;$('#j_place').value=j.place;$('#j_mode').value=j.mode;$('#j_kind').value=j.kind;$('#j_exp').value=j.exp;$('#j_ryears').value=j.ryears||'';$('#j_desc_ar').value=j.desc_ar;$('#j_rkw').value=j.rkw;$('#j_deadline').value=j.deadline;$('#j_link').value=j.link;jOrgInfo();
+function pjFill(i){const j=PJ[i];if(!j)return;jfill(null);$('#j_title_ar').value=j.title_ar;$('#j_q').value=(j.q||[]).join('\n');$('#j_org').value=j.org;$('#j_city').value=j.city;$('#j_place').value=j.place;$('#j_mode').value=j.mode;$('#j_kind').value=j.kind;$('#j_exp').value=j.exp;$('#j_ryears').value=j.ryears||'';$('#j_desc_ar').value=j.desc_ar;$('#j_rkw').value=j.rkw;$('#j_deadline').value=j.deadline;$('#j_link').value=j.link;jOrgInfo();
  $('#pj_l').innerHTML=PJ.length>1?PJ.map((x,k)=>`<button type="button" class="${k==i?'p':''}" data-pj="${k}">${k+1}. ${esc(x.title_ar.slice(0,28))}</button>`).join(''):''}
 $('#pj_b').onclick=()=>{PJ=parseJobs($('#pj_t').value);if(!PJ.length){$('#pj_m').textContent='ما وجدت وظائف مرقّمة في النص (مثل: 1. المسمى).';return}$('#pj_m').textContent='تمت التعبئة: '+PJ.length+(PJ.length>1?' وظائف، احفظ كل واحدة ثم انتقل للتالية':' وظيفة');pjFill(0)};
 $('#pj_l').onclick=e=>{const b=e.target.closest('[data-pj]');if(b)pjFill(+b.dataset.pj)};
