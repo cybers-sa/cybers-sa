@@ -41,19 +41,28 @@ function allowed(w, seg, m) {
   if (m === 'GET' && lvl(pm, 'jb') >= 1 && (seg === 'organizers' || seg === 'afields')) return true;
   return false;
 }
+const CERTS = { at: 0, keys: [] };
 async function auth(request, env) {
   const deny = new Response('Unauthorized', { status: 401 });
   const t = request.headers.get('Cf-Access-Jwt-Assertion');
   if (!t || !env.TEAM_DOMAIN || !env.POLICY_AUD) return deny;
   try {
-    const [h, p, s] = t.split('.');
+    const parts = t.split('.');
+    if (parts.length !== 3 || t.length > 8000) return deny;
+    const [h, p, s] = parts;
     const head = JSON.parse(txt(dec(h)));
-    const certs = await (await fetch(`https://${env.TEAM_DOMAIN}/cdn-cgi/access/certs`)).json();
-    const jwk = certs.keys.find(k => k.kid === head.kid);
+    if (head.alg !== 'RS256') return deny;
+    if (!CERTS.at || Date.now() - CERTS.at > 600000 || !CERTS.keys.some(k => k.kid === head.kid)) {
+      const r = await fetch(`https://${env.TEAM_DOMAIN}/cdn-cgi/access/certs`);
+      if (!r.ok) return deny;
+      CERTS.keys = (await r.json()).keys || []; CERTS.at = Date.now();
+    }
+    const jwk = CERTS.keys.find(k => k.kid === head.kid);
+    if (!jwk) return deny;
     const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
     const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, dec(s), new TextEncoder().encode(h + '.' + p));
     const pl = JSON.parse(txt(dec(p)));
-    if (!ok || ![].concat(pl.aud).includes(env.POLICY_AUD) || pl.exp * 1000 < Date.now()) return deny;
+    if (!ok || ![].concat(pl.aud).includes(env.POLICY_AUD) || !(pl.exp * 1000 > Date.now()) || (pl.nbf && pl.nbf * 1000 > Date.now() + 60000) || pl.iss !== 'https://' + env.TEAM_DOMAIN) return deny;
     if (pl.email) WHO.set(request, { email: String(pl.email).toLowerCase() });
   } catch { return deny; }
   return null;
@@ -904,6 +913,10 @@ export default {
       if (res.status === 200) { const out = new Response(res.body, res); out.headers.set('Cache-Control', 'public, max-age=30'); ctx.waitUntil(cache.put(key, out.clone())); const o2 = new Response(out.clone().body, out); o2.headers.set('Cache-Control', 'no-cache'); return o2; }
       return res;
     }
+    if (m !== 'GET' && m !== 'HEAD' && p.startsWith('/api/admin/')) {
+      const sf = request.headers.get('Sec-Fetch-Site'), og = request.headers.get('Origin'), me = new URL(request.url).origin;
+      if ((sf && sf !== 'same-origin') || (og && og !== me)) return new Response('Forbidden', { status: 403 });
+    }
     let det = '';
     if (m !== 'GET' && p.startsWith('/api/admin/') && Number(request.headers.get('content-length') || 0) < 200000) { try { const b = await request.clone().json(); det = String(b.title_ar || b.name || b.email || b.status || b.title || '').slice(0, 80); } catch {} }
     const res = await this.route(request, env, p, m);
@@ -915,6 +928,7 @@ export default {
       const o = new URL(request.url).origin;
       ctx.waitUntil(Promise.all(['events', 'jobs', 'orgs', 'certs', 'bio', 'topics', 'links', 'afields'].map(n => caches.default.delete(new Request(o + '/api/' + n, { method: 'GET' })))));
     }
+    if (p.startsWith('/api/admin/')) { const o = new Response(res.body, res); o.headers.set('Cache-Control', 'no-store'); o.headers.set('X-Robots-Tag', 'noindex'); return o; }
     return res;
   },
   async route(request, env, p, m) {
