@@ -424,7 +424,7 @@ async function apply(request, env) {
     if (fl.type === 'number' && !(Number(val) >= 0 && Number(val) <= 100000)) return j({ error: 'invalid' }, 400);
     extra[fl.id] = val;
   }
-  if (v('name').length < 2 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('email')) || !(years >= 0 && years <= 60) || v('years') === ''
+  if (!/^[A-Za-z][A-Za-z\s.'-]{1,99}$/.test(v('name')) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('email')) || !(years >= 0 && years <= 60) || v('years') === ''
     || !/^[0-9+\s()-]{6,20}$/.test(v('phone')) || (v('linkedin') && !/^https?:\/\//i.test(v('linkedin')))
     || !cv || typeof cv === 'string') return j({ error: 'invalid' }, 400);
   if (!cv.size || cv.size > MAXCV) return j({ error: 'file' }, 400);
