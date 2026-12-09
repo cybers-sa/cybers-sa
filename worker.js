@@ -407,6 +407,22 @@ async function publicJobs(env) {
   })), { headers: { 'Cache-Control': 'no-store' } });
 }
 
+const normPhone = x => {
+  let t = String(x || '').replace(/[\s\-().\u200e\u200f]/g, '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  if (/^00\d/.test(t)) t = '+' + t.slice(2);
+  if (/^05\d{8}$/.test(t)) return '+966' + t.slice(1);
+  if (/^5\d{8}$/.test(t)) return '+966' + t;
+  if (/^9665\d{8}$/.test(t)) return '+' + t;
+  if (/^\+9665\d{8}$/.test(t)) return t;
+  if (/^\+\d{8,15}$/.test(t) && !t.startsWith('+966')) return t;
+  return '';
+};
+const normLi = x => {
+  let t = String(x || '').trim();
+  if (!t) return '';
+  if (!/^https?:\/\//i.test(t)) { if (/^(www\.|[a-z]{2,3}\.)?linkedin\.com\//i.test(t)) t = 'https://' + t; else return null; }
+  return /^https?:\/\/[^\s]{4,200}$/i.test(t) ? t : null;
+};
 async function apply(request, env) {
   if (Number(request.headers.get('content-length') || 0) > MAXCV + 200000) return j({ error: 'size' }, 413);
   let f; try { f = await request.formData(); } catch { return j({ error: 'bad' }, 400); }
@@ -424,8 +440,9 @@ async function apply(request, env) {
     if (fl.type === 'number' && !(Number(val) >= 0 && Number(val) <= 100000)) return j({ error: 'invalid' }, 400);
     extra[fl.id] = val;
   }
-  if (!/^[A-Za-z][A-Za-z\s.'-]{1,99}$/.test(v('name')) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('email')) || !(years >= 0 && years <= 60) || v('years') === ''
-    || !/^[0-9+\s()-]{6,20}$/.test(v('phone')) || (v('linkedin') && !/^https?:\/\//i.test(v('linkedin')))
+  const nameN = v('name').replace(/[’ʼ`]/g, "'").replace(/\s+/g, ' '), phoneN = normPhone(v('phone')), liN = normLi(v('linkedin'));
+  if (!/^[A-Za-z][A-Za-z\s.'-]{1,99}$/.test(nameN) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('email')) || !(years >= 0 && years <= 60) || v('years') === ''
+    || !phoneN || liN === null
     || !cv || typeof cv === 'string') return j({ error: 'invalid' }, 400);
   if (!cv.size || cv.size > MAXCV) return j({ error: 'file' }, 400);
   const buf = new Uint8Array(await cv.arrayBuffer());
@@ -453,7 +470,7 @@ async function apply(request, env) {
     if (recent.c >= 5) return j({ error: 'limit' }, 429);
     const cvName = String(cv.name).replace(/[\r\n]/g, ' ').slice(0, 120);
     const r = await db.prepare('INSERT INTO applications(job_id,job_title,name,email,phone,linkedin,years,answers,cv_name,cv_type,cv_size,ip_hash,extra) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
-      .bind(job.id, job.title_ar, v('name', 100), v('email'), v('phone', 20), v('linkedin'), years, JSON.stringify(qs.map((q, i) => ({ q, a: ans[i] }))), cvName, ct, buf.length, h, JSON.stringify(extra)).run();
+      .bind(job.id, job.title_ar, nameN, v('email'), phoneN, liN, years, JSON.stringify(qs.map((q, i) => ({ q, a: ans[i] }))), cvName, ct, buf.length, h, JSON.stringify(extra)).run();
     const id = r.meta.last_row_id;
     try {
       for (let i = 0, n = 0; i < buf.length; i += CH, n++)
