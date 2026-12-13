@@ -323,7 +323,7 @@ async function ensureJobs(db) {
   for (const q of ['CREATE INDEX IF NOT EXISTS ix_app_job ON applications(job_id)']) { try { await db.prepare(q).run(); } catch {} }
   await ensureOrg(db);
   await addCols(db, 'jobs', { oby: '', exp: '', place: '', link: '', max_apps: ['INTEGER', 0], pinned: ['INTEGER', 0], rspec: '', ryears: ['REAL', 0], afcfg: '{}', rkw: '' });
-  await addCols(db, 'applications', { extra: '{}', noms: '[]', cvpc: ['INTEGER', -1], cvm: '' });
+  await addCols(db, 'applications', { extra: '{}', noms: '[]', cvpc: ['INTEGER', -1], cvm: '', cvloc: '' });
   jobsReady = true;
 }
 
@@ -523,9 +523,13 @@ async function adminApps(request, env, id) {
     if (!w.owner && m === 'POST' && id === 'bulk') return j({ error: 'forbidden' }, 403);
     if (!w.owner && m === 'PUT' && id && bk < 2 && ap < 2) return j({ error: 'forbidden' }, 403);
     if (!w.owner && m === 'PUT' && id && !pm.jball && bk < 2) { const o = await db.prepare('SELECT j.oby FROM applications a JOIN jobs j ON j.id=a.job_id WHERE a.id=?').bind(id).first(); if (!o || o.oby !== w.email) return j({ error: 'forbidden' }, 403); }
-    if (m === 'GET') return j((await db.prepare('SELECT id,job_id,job_title,name,email,phone,linkedin,years,answers,cv_name,cv_size,status,note,created_at,extra,noms,cvpc,cvm FROM applications' + (scoped ? ' WHERE job_id IN (SELECT id FROM jobs WHERE oby=?)' : '') + ' ORDER BY id DESC').bind(...(scoped ? [w.email] : [])).all()).results.map(r => ({ ...r, extra: (() => { try { return JSON.parse(r.extra || '{}'); } catch { return {}; } })(), noms: (() => { try { return JSON.parse(r.noms || '[]'); } catch { return []; } })(), answers: (() => { try { return JSON.parse(r.answers || '[]'); } catch { return []; } })() })));
+    if (m === 'GET') return j((await db.prepare('SELECT id,job_id,job_title,name,email,phone,linkedin,years,answers,cv_name,cv_size,status,note,created_at,extra,noms,cvpc,cvm,cvloc FROM applications' + (scoped ? ' WHERE job_id IN (SELECT id FROM jobs WHERE oby=?)' : '') + ' ORDER BY id DESC').bind(...(scoped ? [w.email] : [])).all()).results.map(r => ({ ...r, extra: (() => { try { return JSON.parse(r.extra || '{}'); } catch { return {}; } })(), noms: (() => { try { return JSON.parse(r.noms || '[]'); } catch { return []; } })(), answers: (() => { try { return JSON.parse(r.answers || '[]'); } catch { return []; } })() })));
     if (m === 'PUT' && id) {
       const b = await request.json();
+      if (b.cvloc !== undefined && b.status === undefined && b.cvpc === undefined) {
+        await db.prepare('UPDATE applications SET cvloc=? WHERE id=?').bind(String(b.cvloc || '').slice(0, 60), id).run();
+        return j({ ok: 1 });
+      }
       if (b.cvpc !== undefined && b.status === undefined) {
         const pc = Math.max(-2, Math.min(100, parseInt(b.cvpc) || 0));
         await db.prepare('UPDATE applications SET cvpc=?, cvm=? WHERE id=?').bind(pc, String(b.cvm || '').slice(0, 300), id).run();
