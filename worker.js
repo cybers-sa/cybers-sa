@@ -392,7 +392,7 @@ const afEff = (fields, cfgStr) => {
   let c = {}; try { c = JSON.parse(cfgStr || '{}') || {}; } catch {}
   return fields.map(f => { const k = c[f.id] || {}; return { ...f, on: k.on === 0 || k.on === 1 ? k.on : f.on, opts: f.opts.map(o => ({ ...o, on: k.opts && (k.opts[o.id] === 0 || k.opts[o.id] === 1) ? k.opts[o.id] : o.on })).concat(f.type === 'select' ? (k.add || []).filter(a => !f.opts.some(o => o.id === a.id)).map(a => ({ id: a.id, ar: a.ar, en: a.en, on: k.opts && k.opts[a.id] === 0 ? 0 : 1 })) : []) }; });
 };
-const nomsClean = a => (Array.isArray(a) ? a : []).slice(0, 12).map(n => ({ org: String(n.org || '').trim().slice(0, 60), date: DATE.test(String(n.date || '')) ? String(n.date) : todayRiyadh(), note: String(n.note || '').trim().slice(0, 200) })).filter(n => n.org);
+const nomsClean = a => (Array.isArray(a) ? a : []).slice(0, 12).map(n => ({ org: String(n.org || '').trim().slice(0, 60), date: DATE.test(String(n.date || '')) ? String(n.date) : todayRiyadh(), note: String(n.note || '').trim().slice(0, 200), sid: Number(n.sid) > 0 ? Number(n.sid) : 0 })).filter(n => n.org);
 const jq = s => { try { const a = JSON.parse(s || '[]'); return Array.isArray(a) ? a.map(String) : []; } catch { return []; } };
 const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const todayRiyadh = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
@@ -618,6 +618,16 @@ async function adminNoms(request, env, id, sub, sub2, who) {
       return D(200, { ...sh, items });
     }
     if (!own) return D(403, { error: 'forbidden' });
+    if (m === 'POST' && (sub === 'add' || sub === 'remove')) {
+      const b = await request.json().catch(() => ({})), aid = Number(b.app_id);
+      if (!aid || !(await db.prepare('SELECT id FROM applications WHERE id=?').bind(aid).first())) return D(400, { error: 'invalid' });
+      if (sub === 'remove') await db.prepare('DELETE FROM share_items WHERE share_id=? AND app_id=?').bind(id, aid).run();
+      else {
+        const mx = ((await db.prepare('SELECT COALESCE(MAX(pos),-1) m FROM share_items WHERE share_id=?').bind(id).first()) || {}).m;
+        await db.prepare('INSERT OR REPLACE INTO share_items(share_id,app_id,note,pos) VALUES(?,?,?,?)').bind(id, aid, String(b.note || '').slice(0, 300), Number(mx) + 1).run();
+      }
+      return D(200, { ok: 1 });
+    }
     if (m === 'PUT') {
       const b = await request.json().catch(() => ({}));
       const entity = String(b.entity ?? sh.entity).trim().slice(0, 120);
