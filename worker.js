@@ -563,6 +563,7 @@ async function ensureShares(db) {
   try { await db.prepare("ALTER TABLE shares ADD COLUMN req TEXT DEFAULT ''").run(); } catch {}
   try { await db.prepare('ALTER TABLE shares ADD COLUMN ryears REAL DEFAULT 0').run(); } catch {}
   try { await db.prepare('ALTER TABLE shares ADD COLUMN seen_n INTEGER DEFAULT -1').run(); } catch {}
+  try { await db.prepare('ALTER TABLE shares ADD COLUMN all_v2 INTEGER DEFAULT 1').run(); await db.prepare("UPDATE shares SET assignee='*'").run(); } catch {}
   SHARES_OK = true;
 }
 // الترشيحات: ينشئها المالك ويُسندها لعضو فريق؛ العضو يرى المسندة له فقط (إن كانت لديه صلاحية الترشيحات)
@@ -582,8 +583,8 @@ async function adminNoms(request, env, id, sub, sub2, who) {
         await db.prepare('INSERT OR REPLACE INTO share_items(share_id,app_id,note,pos) VALUES(?,?,?,?)').bind(sid, aid, String(it.note || '').slice(0, 300), i++).run();
       }
     };
-    const asg = v => { const L = (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim().toLowerCase()).filter(x => /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(x) && x.length <= 120); return [...new Set(L)].slice(0, 20).join(','); };
-    const mineQ = "instr(','||s.assignee||',', ?)>0", mineB = e => ',' + e + ',', isMine = (sh, e) => (',' + (sh.assignee || '') + ',').includes(',' + e + ',');
+    const asg = v => { const L = (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim().toLowerCase()).filter(x => x === '*' || (/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(x) && x.length <= 120)); return [...new Set(L)].slice(0, 20).join(','); };
+    const mineQ = "(instr(','||s.assignee||',', ?)>0 OR instr(','||s.assignee||',', ',*,')>0)", mineB = e => ',' + e + ',', isMine = (sh, e) => { const a = ',' + (sh.assignee || '') + ','; return a.includes(',' + e + ',') || a.includes(',*,'); };
     const SEL = "s.id,s.entity,s.notes,s.req,s.ryears,s.show_contact,s.status,s.assignee,s.created_by,s.created_at,s.views,s.last_view,s.dls,(SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id) AS n";
     if (!id && m === 'GET') {
       const rows = own ? (await db.prepare(`SELECT ${SEL} FROM shares s ORDER BY s.id DESC`).all()).results
@@ -665,7 +666,7 @@ async function adminBadges(request, env, who) {
       const bind = [await mk(k)]; if (ex) bind.push(who.email);
       out[k] = ((await db.prepare(`SELECT COUNT(*) c FROM ${t} WHERE id>? AND ${w}${ex}`).bind(...bind).first()) || {}).c || 0;
     }
-    if (own) out.nm = 0; else if (L('nm') >= 1) out.nm = ((await db.prepare("SELECT COUNT(*) c FROM shares s WHERE instr(','||s.assignee||',', ?)>0 AND s.status='active' AND COALESCE((SELECT mid FROM seen_marks WHERE email=? AND kind='nm'||s.id),-1)<>(SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id)").bind(',' + who.email + ',', who.email).first()) || {}).c || 0;
+    if (own) out.nm = 0; else if (L('nm') >= 1) out.nm = ((await db.prepare("SELECT COUNT(*) c FROM shares s WHERE (instr(','||s.assignee||',', ?)>0 OR instr(','||s.assignee||',', ',*,')>0) AND s.status='active' AND COALESCE((SELECT mid FROM seen_marks WHERE email=? AND kind='nm'||s.id),-1)<>(SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id)").bind(',' + who.email + ',', who.email).first()) || {}).c || 0;
   } catch {}
   return D(out);
 }
@@ -715,7 +716,7 @@ async function adminDash(env, who) {
       S.log = await q('SELECT at,email,owner,method,area,target FROM audit ORDER BY id DESC LIMIT 8');
       S.team = { total: (await one('SELECT COUNT(*) c FROM staff')).c || 0, active: (await one('SELECT COUNT(*) c FROM staff WHERE active=1')).c || 0 };
     } else if (L('nm') >= 1) {
-      S.noms = { mine: await q("SELECT s.id,s.entity,s.created_at,(SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id) n FROM shares s WHERE instr(','||s.assignee||',', ?)>0 AND s.status='active' ORDER BY s.id DESC LIMIT 6", ',' + who.email + ',') };
+      S.noms = { mine: await q("SELECT s.id,s.entity,s.created_at,(SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id) n FROM shares s WHERE (instr(','||s.assignee||',', ?)>0 OR instr(','||s.assignee||',', ',*,')>0) AND s.status='active' ORDER BY s.id DESC LIMIT 6", ',' + who.email + ',') };
     }
   } catch { out.partial = 1; }
   return new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
