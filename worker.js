@@ -561,6 +561,8 @@ async function ensureShares(db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS share_items (share_id INTEGER, app_id INTEGER, note TEXT DEFAULT '', pos INTEGER DEFAULT 0, PRIMARY KEY(share_id, app_id))").run();
   try { await db.prepare("ALTER TABLE shares ADD COLUMN assignee TEXT DEFAULT ''").run(); } catch {}
   try { await db.prepare("ALTER TABLE shares ADD COLUMN req TEXT DEFAULT ''").run(); } catch {}
+  try { await db.prepare('ALTER TABLE shares ADD COLUMN ryears REAL DEFAULT 0').run(); } catch {}
+  try { await db.prepare('ALTER TABLE shares ADD COLUMN seen_n INTEGER DEFAULT -1').run(); } catch {}
   SHARES_OK = true;
 }
 // الترشيحات: ينشئها المالك ويُسندها لعضو فريق؛ العضو يرى المسندة له فقط (إن كانت لديه صلاحية الترشيحات)
@@ -581,7 +583,7 @@ async function adminNoms(request, env, id, sub, sub2, who) {
       }
     };
     const asg = s => { s = String(s || '').trim().toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && s.length <= 120 ? s : ''; };
-    const SEL = "s.id,s.entity,s.notes,s.req,s.show_contact,s.status,s.assignee,s.created_by,s.created_at,s.views,s.last_view,s.dls,(SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id) AS n";
+    const SEL = "s.id,s.entity,s.notes,s.req,s.ryears,s.show_contact,s.status,s.assignee,s.created_by,s.created_at,s.views,s.last_view,s.dls,(SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id) AS n";
     if (!id && m === 'GET') {
       const rows = own ? (await db.prepare(`SELECT ${SEL} FROM shares s ORDER BY s.id DESC`).all()).results
         : (await db.prepare(`SELECT ${SEL} FROM shares s WHERE s.assignee=? AND s.status='active' ORDER BY s.id DESC`).bind(who.email).all()).results.map(r => { delete r.notes; delete r.created_by; return r; });
@@ -592,7 +594,7 @@ async function adminNoms(request, env, id, sub, sub2, who) {
       const b = await request.json().catch(() => ({}));
       const entity = String(b.entity || '').trim().slice(0, 120);
       if (!entity) return D(400, { error: 'invalid' });
-      const r = await db.prepare('INSERT INTO shares(token,entity,notes,req,show_contact,status,created_by,created_at,assignee) VALUES(?,?,?,?,?,?,?,?,?)').bind('', entity, String(b.notes || '').slice(0, 2000), String(b.req || '').slice(0, 2000), b.show_contact ? 1 : 0, 'active', who.email, new Date().toISOString(), asg(b.assignee)).run();
+      const r = await db.prepare('INSERT INTO shares(token,entity,notes,req,ryears,show_contact,status,created_by,created_at,assignee) VALUES(?,?,?,?,?,?,?,?,?,?)').bind('', entity, String(b.notes || '').slice(0, 2000), String(b.req || '').slice(0, 2000), Math.max(0, Math.min(60, Number(b.ryears) || 0)), b.show_contact ? 1 : 0, 'active', who.email, new Date().toISOString(), asg(b.assignee)).run();
       const sid = r.meta.last_row_id; await sv(sid, b);
       return D(200, { ok: 1, id: sid });
     }
@@ -608,7 +610,8 @@ async function adminNoms(request, env, id, sub, sub2, who) {
       const items = (await db.prepare('SELECT i.app_id,i.note,a.name,a.years,a.job_title,a.phone,a.email,a.linkedin FROM share_items i JOIN applications a ON a.id=i.app_id WHERE i.share_id=? ORDER BY i.pos').bind(id).all()).results;
       if (!own) {
         await db.prepare('UPDATE shares SET views=views+1, last_view=? WHERE id=?').bind(new Date().toISOString(), id).run();
-        const o = { id: sh.id, entity: sh.entity, req: sh.req, show_contact: sh.show_contact, status: sh.status, created_at: sh.created_at };
+        await db.prepare('UPDATE shares SET seen_n=? WHERE id=?').bind(items.length, id).run();
+        const o = { id: sh.id, entity: sh.entity, req: sh.req, ryears: sh.ryears, show_contact: sh.show_contact, status: sh.status, created_at: sh.created_at };
         o.items = items.map(r => ({ app_id: r.app_id, name: r.name, years: r.years, note: r.note, job_title: r.job_title, ...(sh.show_contact ? { phone: r.phone, email: r.email, linkedin: r.linkedin } : {}) }));
         return D(200, o);
       }
@@ -620,12 +623,39 @@ async function adminNoms(request, env, id, sub, sub2, who) {
       const entity = String(b.entity ?? sh.entity).trim().slice(0, 120);
       if (!entity) return D(400, { error: 'invalid' });
       const st = b.status === 'archived' ? 'archived' : 'active';
-      await db.prepare('UPDATE shares SET entity=?, notes=?, req=?, show_contact=?, status=?, assignee=? WHERE id=?').bind(entity, String(b.notes ?? sh.notes).slice(0, 2000), String(b.req ?? sh.req).slice(0, 2000), (b.show_contact ?? sh.show_contact) ? 1 : 0, st, b.assignee === undefined ? sh.assignee : asg(b.assignee), id).run();
+      await db.prepare('UPDATE shares SET entity=?, notes=?, req=?, ryears=?, show_contact=?, status=?, assignee=? WHERE id=?').bind(entity, String(b.notes ?? sh.notes).slice(0, 2000), String(b.req ?? sh.req).slice(0, 2000), b.ryears === undefined ? sh.ryears : Math.max(0, Math.min(60, Number(b.ryears) || 0)), (b.show_contact ?? sh.show_contact) ? 1 : 0, st, b.assignee === undefined ? sh.assignee : asg(b.assignee), id).run();
       if (Array.isArray(b.items)) await sv(id, b);
       return D(200, { ok: 1 });
     }
     return D(405, { error: 'method' });
   } catch { return D(500, { error: 'server' }); }
+}
+// شارات الإشعارات (دائرة حمراء): عدّ ما يحتاج انتباه ولم يُفتح قسمه
+let SEEN_OK = false;
+async function adminBadges(request, env, who) {
+  const db = env.DB, own = !!who.owner, pm = who.perms || {}, L = k => own ? 3 : lvl(pm, k), out = {};
+  const D = c => new Response(JSON.stringify(c), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  try {
+    if (!SEEN_OK) { await db.prepare('CREATE TABLE IF NOT EXISTS seen_marks (email TEXT, kind TEXT, mid INTEGER DEFAULT 0, PRIMARY KEY(email,kind))').run(); SEEN_OK = true; }
+    await ensureJobs(db); await ensureShares(db); await ensureMsgs(db); await ensureSub(db);
+    const mk = async k => ((await db.prepare('SELECT mid FROM seen_marks WHERE email=? AND kind=?').bind(who.email, k).first()) || {}).mid || 0;
+    const jall = own || pm.jball || lvl(pm, 'bk') >= 1;
+    const src = { ap: ['applications', "status='new'", jall ? '' : ' AND job_id IN (SELECT id FROM jobs WHERE oby=?)', L('ap') >= 1 || lvl(pm, 'bk') >= 1], ms: ['msgs', "status='new'", '', L('ms') >= 1], sb: ['submissions', "status='pending'", '', L('sb') >= 1] };
+    if (request.method === 'POST') {
+      const b = await request.json().catch(() => ({})), k = String(b.k || '');
+      if (!src[k] || !src[k][3]) return D({ ok: 0 });
+      const mx = ((await db.prepare('SELECT COALESCE(MAX(id),0) m FROM ' + src[k][0]).first()) || {}).m || 0;
+      await db.prepare('INSERT INTO seen_marks(email,kind,mid) VALUES(?,?,?) ON CONFLICT(email,kind) DO UPDATE SET mid=excluded.mid').bind(who.email, k, mx).run();
+      return D({ ok: 1 });
+    }
+    for (const k of Object.keys(src)) {
+      const [t, w, ex, ok] = src[k]; if (!ok) continue;
+      const bind = [await mk(k)]; if (ex) bind.push(who.email);
+      out[k] = ((await db.prepare(`SELECT COUNT(*) c FROM ${t} WHERE id>? AND ${w}${ex}`).bind(...bind).first()) || {}).c || 0;
+    }
+    if (own) out.nm = 0; else if (L('nm') >= 1) out.nm = ((await db.prepare("SELECT COUNT(*) c FROM shares s WHERE s.assignee=? AND s.status='active' AND s.seen_n<>(SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id)").bind(who.email).first()) || {}).c || 0;
+  } catch {}
+  return D(out);
 }
 // لوحة الرئيسية: كل قسم يُحسب فقط إن كانت للشخص صلاحيته
 async function adminDash(env, who) {
@@ -642,7 +672,7 @@ async function adminDash(env, who) {
       const t = day(0);
       const js = await q(`SELECT id,title_ar,published,closed,deadline FROM jobs WHERE 1=1${jw}`, ...jb);
       const open = js.filter(x => x.published && !x.closed && !(x.deadline && x.deadline < t)).length;
-      S.jobs = { total: js.length, open, hidden: js.filter(x => !x.published).length };
+      S.jobs = { total: js.length, open, hidden: js.filter(x => !x.published).length, list: (await q(`SELECT j.id,j.title_ar,j.published,j.closed,j.deadline,(SELECT COUNT(*) FROM applications a WHERE a.job_id=j.id) n FROM jobs j WHERE 1=1${jw.replace('oby', 'j.oby')} ORDER BY j.id DESC LIMIT 8`, ...jb)) };
       if (L('ap') >= 1 || lvl(pm, 'bk') >= 1 || own) {
         const aw = jall ? '' : ' WHERE job_id IN (SELECT id FROM jobs WHERE oby=?)';
         const st = await q(`SELECT status,COUNT(*) c FROM applications${aw} GROUP BY status`, ...jb);
@@ -658,10 +688,10 @@ async function adminDash(env, who) {
     }
     if (L('ev') >= 1) {
       const t = day(0), e = await one("SELECT COUNT(*) total, SUM(published=1) pub, SUM(published=1 AND COALESCE(NULLIF(end_date,''),start_date)>=?) up FROM events", t);
-      S.events = { total: e.total || 0, pub: e.pub || 0, up: e.up || 0 };
+      S.events = { total: e.total || 0, pub: e.pub || 0, up: e.up || 0, list: await q("SELECT id,title_ar,start_date,org FROM events WHERE published=1 AND COALESCE(NULLIF(end_date,''),start_date)>=? ORDER BY start_date LIMIT 8", t) };
     }
-    if (L('sb') >= 1) S.subs = { pending: (await one("SELECT COUNT(*) c FROM submissions WHERE status='pending'")).c || 0 };
-    if (L('ms') >= 1) S.msgs = { new: (await one("SELECT COUNT(*) c FROM msgs WHERE status='new'")).c || 0, total: (await one('SELECT COUNT(*) c FROM msgs')).c || 0 };
+    if (L('sb') >= 1) S.subs = { pending: (await one("SELECT COUNT(*) c FROM submissions WHERE status='pending'")).c || 0, list: await q("SELECT id,title_ar,org,created_at FROM submissions WHERE status='pending' ORDER BY id DESC LIMIT 6") };
+    if (L('ms') >= 1) S.msgs = { new: (await one("SELECT COUNT(*) c FROM msgs WHERE status='new'")).c || 0, total: (await one('SELECT COUNT(*) c FROM msgs')).c || 0, list: (await q("SELECT id,name,topic,substr(message,1,90) m,created_at FROM msgs WHERE status='new' ORDER BY id DESC LIMIT 6")) };
     if (L('st') >= 1) {
       const r = await q("SELECT day,kind,SUM(n) n FROM stats WHERE kind IN ('v','u') AND day>=? GROUP BY day,kind", day(13)), mp = {};
       for (const x of r) (mp[x.day] = mp[x.day] || {})[x.kind] = x.n;
@@ -669,7 +699,7 @@ async function adminDash(env, who) {
       S.visits = { series: vis };
     }
     if (own) {
-      S.noms = { active: (await one("SELECT COUNT(*) c FROM shares WHERE status='active'")).c || 0, archived: (await one("SELECT COUNT(*) c FROM shares WHERE status='archived'")).c || 0, views: (await one('SELECT COALESCE(SUM(views),0) c FROM shares')).c || 0, dls: (await one('SELECT COALESCE(SUM(dls),0) c FROM shares')).c || 0 };
+      S.noms = { active: (await one("SELECT COUNT(*) c FROM shares WHERE status='active'")).c || 0, archived: (await one("SELECT COUNT(*) c FROM shares WHERE status='archived'")).c || 0, views: (await one('SELECT COALESCE(SUM(views),0) c FROM shares')).c || 0, dls: (await one('SELECT COALESCE(SUM(dls),0) c FROM shares')).c || 0, list: await q("SELECT s.id,s.entity,s.assignee,s.views,s.dls,(SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id) n FROM shares s WHERE s.status='active' ORDER BY s.id DESC LIMIT 6") };
       S.log = await q('SELECT at,email,owner,method,area,target FROM audit ORDER BY id DESC LIMIT 8');
       S.team = { total: (await one('SELECT COUNT(*) c FROM staff')).c || 0, active: (await one('SELECT COUNT(*) c FROM staff WHERE active=1')).c || 0 };
     } else if (L('nm') >= 1) {
@@ -1099,6 +1129,7 @@ export default {
       if (seg[3] === 'me') return j({ email: who.email, owner: !!who.owner, name: who.name || '', perms: who.perms || {}, team: /^[a-z0-9.-]+$/i.test(env.TEAM_DOMAIN || '') ? env.TEAM_DOMAIN : '' });
       if (seg[3] === 'log') return who.owner ? adminLog(request, env) : new Response('Forbidden', { status: 403 });
       if (seg[3] === 'dash') return adminDash(env, who);
+      if (seg[3] === 'badges') return adminBadges(request, env, who);
       if (seg[3] === 'nominations') { if (!who.owner && lvl(who.perms || {}, 'nm') < 1) return new Response('Forbidden', { status: 403 }); return adminNoms(request, env, seg[4], seg[5], seg[6], who); }
       if (seg[3] === 'staff') return who.owner ? adminStaff(request, env, seg[4]) : new Response('Forbidden', { status: 403 });
       if (!who.owner && seg[3] === 'afields' && m !== 'GET') return new Response('Forbidden', { status: 403 });
