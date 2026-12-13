@@ -563,6 +563,7 @@ async function ensureShares(db) {
   try { await db.prepare("ALTER TABLE shares ADD COLUMN req TEXT DEFAULT ''").run(); } catch {}
   try { await db.prepare('ALTER TABLE shares ADD COLUMN ryears REAL DEFAULT 0').run(); } catch {}
   try { await db.prepare('ALTER TABLE shares ADD COLUMN seen_n INTEGER DEFAULT -1').run(); } catch {}
+  try { await db.prepare('ALTER TABLE shares ADD COLUMN job_id INTEGER DEFAULT 0').run(); } catch {}
   try { await db.prepare('ALTER TABLE shares ADD COLUMN all_v2 INTEGER DEFAULT 1').run(); await db.prepare("UPDATE shares SET assignee='*'").run(); } catch {}
   SHARES_OK = true;
 }
@@ -587,6 +588,11 @@ async function adminNoms(request, env, id, sub, sub2, who) {
     const mineQ = "(instr(','||s.assignee||',', ?)>0 OR instr(','||s.assignee||',', ',*,')>0)", mineB = e => ',' + e + ',', isMine = (sh, e) => { const a = ',' + (sh.assignee || '') + ','; return a.includes(',' + e + ',') || a.includes(',*,'); };
     const SEL = "s.id,s.entity,s.notes,s.req,s.ryears,s.show_contact,s.status,s.assignee,s.created_by,s.created_at,s.views,s.last_view,s.dls,(SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id) AS n";
     if (!id && m === 'GET') {
+      try {
+        await ensureJobs(db);
+        const nj = (await db.prepare("SELECT id,title_ar,title_en FROM jobs WHERE published=1 AND (link IS NULL OR link='') AND id NOT IN (SELECT job_id FROM shares WHERE job_id>0)").all()).results;
+        for (const jb of nj) { const t = String(jb.title_ar || jb.title_en || '').trim().slice(0, 120); if (t) await db.prepare("INSERT INTO shares(token,entity,notes,req,ryears,show_contact,status,created_by,created_at,assignee,job_id) VALUES('',?,'','',0,0,'active','auto',?,'*',?)").bind(t, new Date().toISOString(), jb.id).run(); }
+      } catch {}
       const rows = own ? (await db.prepare(`SELECT ${SEL} FROM shares s ORDER BY s.id DESC`).all()).results
         : (await db.prepare(`SELECT ${SEL} FROM shares s WHERE ${mineQ} AND s.status='active' ORDER BY s.id DESC`).bind(mineB(who.email)).all()).results.map(r => { delete r.notes; delete r.created_by; return r; });
       return D(200, rows);
@@ -666,7 +672,7 @@ async function adminBadges(request, env, who) {
       const bind = [await mk(k)]; if (ex) bind.push(who.email);
       out[k] = ((await db.prepare(`SELECT COUNT(*) c FROM ${t} WHERE id>? AND ${w}${ex}`).bind(...bind).first()) || {}).c || 0;
     }
-    if (own) out.nm = 0; else if (L('nm') >= 1) out.nm = ((await db.prepare("SELECT COUNT(*) c FROM shares s WHERE (instr(','||s.assignee||',', ?)>0 OR instr(','||s.assignee||',', ',*,')>0) AND s.status='active' AND COALESCE((SELECT mid FROM seen_marks WHERE email=? AND kind='nm'||s.id),-1)<>(SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id)").bind(',' + who.email + ',', who.email).first()) || {}).c || 0;
+    if (own) out.nm = 0; else if (L('nm') >= 1) out.nm = ((await db.prepare("SELECT COUNT(*) c FROM shares s WHERE (instr(','||s.assignee||',', ?)>0 OR instr(','||s.assignee||',', ',*,')>0) AND s.status='active' AND (SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id)>0 AND COALESCE((SELECT mid FROM seen_marks WHERE email=? AND kind='nm'||s.id),-1)<>(SELECT COUNT(*) FROM share_items i WHERE i.share_id=s.id)").bind(',' + who.email + ',', who.email).first()) || {}).c || 0;
   } catch {}
   return D(out);
 }
