@@ -672,7 +672,7 @@ async function adminDash(env, who) {
       const t = day(0);
       const js = await q(`SELECT id,title_ar,published,closed,deadline FROM jobs WHERE 1=1${jw}`, ...jb);
       const open = js.filter(x => x.published && !x.closed && !(x.deadline && x.deadline < t)).length;
-      S.jobs = { total: js.length, open, hidden: js.filter(x => !x.published).length, list: (await q(`SELECT j.id,j.title_ar,j.published,j.closed,j.deadline,(SELECT COUNT(*) FROM applications a WHERE a.job_id=j.id) n FROM jobs j WHERE 1=1${jw.replace('oby', 'j.oby')} ORDER BY j.id DESC LIMIT 8`, ...jb)) };
+      S.jobs = { total: js.length, open, hidden: js.filter(x => !x.published).length, list: (await q(`SELECT j.id,j.title_ar,j.title_en,j.published,j.closed,j.deadline,(SELECT COUNT(*) FROM applications a WHERE a.job_id=j.id) n FROM jobs j WHERE 1=1${jw.replace('oby', 'j.oby')} ORDER BY j.id DESC LIMIT 8`, ...jb)) };
       if (L('ap') >= 1 || lvl(pm, 'bk') >= 1 || own) {
         const aw = jall ? '' : ' WHERE job_id IN (SELECT id FROM jobs WHERE oby=?)';
         const st = await q(`SELECT status,COUNT(*) c FROM applications${aw} GROUP BY status`, ...jb);
@@ -688,7 +688,7 @@ async function adminDash(env, who) {
     }
     if (L('ev') >= 1) {
       const t = day(0), e = await one("SELECT COUNT(*) total, SUM(published=1) pub, SUM(published=1 AND COALESCE(NULLIF(end_date,''),start_date)>=?) up FROM events", t);
-      S.events = { total: e.total || 0, pub: e.pub || 0, up: e.up || 0, list: await q("SELECT id,title_ar,start_date,org FROM events WHERE published=1 AND COALESCE(NULLIF(end_date,''),start_date)>=? ORDER BY start_date LIMIT 8", t) };
+      S.events = { total: e.total || 0, pub: e.pub || 0, up: e.up || 0, list: await q("SELECT id,title_ar,title_en,start_date,org FROM events WHERE published=1 AND COALESCE(NULLIF(end_date,''),start_date)>=? ORDER BY start_date LIMIT 8", t) };
     }
     if (L('sb') >= 1) S.subs = { pending: (await one("SELECT COUNT(*) c FROM submissions WHERE status='pending'")).c || 0, list: await q("SELECT id,title_ar,org,created_at FROM submissions WHERE status='pending' ORDER BY id DESC LIMIT 6") };
     if (L('ms') >= 1) S.msgs = { new: (await one("SELECT COUNT(*) c FROM msgs WHERE status='new'")).c || 0, total: (await one('SELECT COUNT(*) c FROM msgs')).c || 0, list: (await q("SELECT id,name,topic,substr(message,1,90) m,created_at FROM msgs WHERE status='new' ORDER BY id DESC LIMIT 6")) };
