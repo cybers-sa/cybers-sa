@@ -718,7 +718,7 @@ async function adminDash(env, who) {
   } catch { out.partial = 1; }
   return new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 }
-async function adminCv(env, id, view, who) {
+async function adminCv(env, id, view, who, embed) {
   try {
     await ensureJobs(env.DB);
     if (who && !who.owner && !(who.perms && (who.perms.jball || lvl(who.perms, 'bk') >= 1))) { const o = await env.DB.prepare('SELECT j.oby FROM applications a JOIN jobs j ON j.id=a.job_id WHERE a.id=?').bind(id).first(); if (!o || o.oby !== who.email) return new Response('Forbidden', { status: 403 }); }
@@ -729,7 +729,7 @@ async function adminCv(env, id, view, who) {
     const out = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
     let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
     const ext = (a.cv_name.split('.').pop() || 'pdf').replace(/[^a-z]/gi, '');
-    return new Response(out, { headers: { 'Content-Type': a.cv_type, 'Content-Disposition': (view && a.cv_type === 'application/pdf' ? 'inline' : 'attachment') + "; filename*=UTF-8''" + encodeURIComponent(a.name + ' CV.' + ext), 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'sandbox', 'Cache-Control': 'no-store' } });
+    return new Response(out, { headers: { 'Content-Type': a.cv_type, 'Content-Disposition': (view && a.cv_type === 'application/pdf' ? 'inline' : 'attachment') + "; filename*=UTF-8''" + encodeURIComponent(a.name + ' CV.' + ext), 'X-Content-Type-Options': 'nosniff', ...(embed && view && a.cv_type === 'application/pdf' ? { 'Content-Security-Policy': "frame-ancestors 'self'", 'X-Frame-Options': 'SAMEORIGIN' } : { 'Content-Security-Policy': 'sandbox' }), 'Cache-Control': 'no-store' } });
   } catch { return new Response('Error', { status: 500 }); }
 }
 
@@ -1158,7 +1158,7 @@ export default {
       if (seg[3] === 'certs') return adminCerts(request, env, seg[4]);
       if (seg[3] === 'jobs') return adminJobs(request, env, seg[4]);
       if (seg[3] === 'apps') return adminApps(request, env, seg[4]);
-      if (seg[3] === 'cv' && seg[4]) return adminCv(env, seg[4], new URL(request.url).searchParams.get('view'), who);
+      if (seg[3] === 'cv' && seg[4]) return adminCv(env, seg[4], new URL(request.url).searchParams.get('view'), who, new URL(request.url).searchParams.get('embed') === '1');
       if (seg[3] === 'submissions') return adminSubs(request, env, seg.slice(4));
     }
     return env.ASSETS.fetch(request);
