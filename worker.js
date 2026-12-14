@@ -320,7 +320,7 @@ let jobsReady = false;
 async function ensureJobs(db) {
   if (jobsReady) return;
   for (const q of [JOB_SQL, APP_SQL, CV_SQL]) await db.prepare(q).run();
-  for (const q of ['CREATE INDEX IF NOT EXISTS ix_app_job ON applications(job_id)']) { try { await db.prepare(q).run(); } catch {} }
+  for (const q of ['CREATE INDEX IF NOT EXISTS ix_app_job ON applications(job_id)', 'CREATE INDEX IF NOT EXISTS ix_app_created ON applications(created_at)', 'CREATE INDEX IF NOT EXISTS ix_app_status ON applications(status)']) { try { await db.prepare(q).run(); } catch {} }
   await ensureOrg(db);
   await addCols(db, 'jobs', { oby: '', exp: '', place: '', link: '', max_apps: ['INTEGER', 0], pinned: ['INTEGER', 0], rspec: '', ryears: ['REAL', 0], afcfg: '{}', rkw: '' });
   await addCols(db, 'applications', { extra: '{}', noms: '[]', cvpc: ['INTEGER', -1], cvm: '', cvloc: '' });

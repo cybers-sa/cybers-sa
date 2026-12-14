@@ -699,7 +699,7 @@ function bdDraw(){const n=k=>k=='q'?(BD.ap||0)+(BD.ms||0)+(BD.sb||0)+(BD.nm||0):
 function bdSeen(v){if(['ap','ms','sb'].includes(v)&&BD[v]){BD[v]=0;bdDraw();api('/api/admin/badges',J('POST',{k:v})).catch(()=>{})}}
 $('#bell').onclick=e=>{const g=e.target.closest('[data-bg]');if(g){$('#bell_l').style.display='none';go(g.dataset.bg);return}const o=$('#bell_l').style.display=='none';$('#bell_l').style.display=o?'block':'none'};
 document.addEventListener('click',e=>{if(!e.target.closest('#bell'))$('#bell_l').style.display='none'});
-bdload();setInterval(bdload,60000);
+bdload();setInterval(()=>{if(!document.hidden)bdload()},180000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)bdload()});
 /* ---- الترشيحات ---- */
 let NX=[],NXS=[],NXID=null;
 const nxm=t=>{$('#nx_m').textContent=t;setTimeout(()=>$('#nx_m').textContent='',3500)};
