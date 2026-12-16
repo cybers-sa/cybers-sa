@@ -959,6 +959,28 @@ async function adminTopics(request, env) {
     return j(await msgTopics(env.DB));
   } catch { return j({ error: 'server' }, 500); }
 }
+
+// ---------- البريد (ZeptoMail) ----------
+const hx = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function mailHtml({ title, intro, rows, body, btn, foot }) {
+  const tr = (rows || []).map(([k, v]) => `<tr><td style="padding:8px 12px;color:#6b7280;font-size:13px;white-space:nowrap;vertical-align:top;text-align:right;width:90px;border-bottom:1px solid #eef0f4">${hx(k)}</td><td style="padding:8px 12px;font-size:14px;color:#111827;text-align:right;border-bottom:1px solid #eef0f4">${v}</td></tr>`).join('');
+  return `<!DOCTYPE html><html dir="rtl" lang="ar"><body style="margin:0;background:#f3f4f8;font-family:Tahoma,Arial,sans-serif;direction:rtl"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f8;padding:24px 12px"><tr><td align="center"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e5e7eb">
+<tr><td style="background:#1e1b6e;padding:18px 22px"><table role="presentation" width="100%"><tr><td style="color:#ffffff;font-size:18px;font-weight:bold;text-align:right">Cybers_SA</td><td style="text-align:left"><img src="https://cybers-sa.com/logo.jpg" width="38" height="38" alt="" style="border-radius:8px;display:inline-block"></td></tr></table></td></tr>
+<tr><td style="padding:24px 22px 8px;text-align:right"><div style="font-size:18px;font-weight:bold;color:#111827;margin-bottom:8px">${hx(title)}</div>${intro ? `<div style="font-size:14px;color:#4b5563;line-height:1.8">${hx(intro)}</div>` : ''}</td></tr>
+${tr ? `<tr><td style="padding:8px 22px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #eef0f4;border-radius:10px">${tr}</table></td></tr>` : ''}
+${body ? `<tr><td style="padding:12px 22px;text-align:right"><div style="font-size:15px;color:#111827;line-height:1.9;white-space:pre-wrap">${hx(body)}</div></td></tr>` : ''}
+${btn ? `<tr><td style="padding:12px 22px 20px;text-align:right"><a href="${hx(btn[1])}" style="display:inline-block;background:#1e1b6e;color:#ffffff;text-decoration:none;padding:11px 22px;border-radius:10px;font-size:14px;font-weight:bold">${hx(btn[0])}</a></td></tr>` : ''}
+<tr><td style="background:#f9fafb;padding:14px 22px;border-top:1px solid #eef0f4;text-align:right;font-size:12px;color:#6b7280;line-height:1.8">${foot ? hx(foot) + '<br>' : ''}Cybers_SA · <a href="https://cybers-sa.com" style="color:#1e1b6e;text-decoration:none">cybers-sa.com</a></td></tr>
+</table></td></tr></table></body></html>`;
+}
+async function sendMail(env, { to, toName, subject, html, text, replyTo }) {
+  if (!env.ZEPTO_KEY) return false;
+  const from = env.MAIL_FROM || 'info@cybers-sa.com', key = String(env.ZEPTO_KEY), host = env.ZEPTO_HOST || 'api.zeptomail.com';
+  try {
+    const r = await fetch('https://' + host + '/v1.1/email', { method: 'POST', signal: AbortSignal.timeout(8000), headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: /^zoho-enczapikey/i.test(key) ? key : 'Zoho-enczapikey ' + key }, body: JSON.stringify({ from: { address: from, name: env.MAIL_NAME || 'Cybers_SA' }, to: [{ email_address: { address: to, name: String(toName || '').slice(0, 60) } }], reply_to: [{ address: replyTo || from }], subject: String(subject).replace(/[\r\n]+/g, ' ').slice(0, 150), htmlbody: html, textbody: text || '' }) });
+    return r.ok;
+  } catch { return false; }
+}
 let msgReady = false;
 async function ensureMsgs(db) { if (msgReady) return; await db.prepare(MSG_SQL).run(); msgReady = true; }
 const contactOk = (ch, c) => ch === 'em' ? /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(c) : ch === 'wa' ? /^\+?[0-9][0-9 \-]{6,18}$/.test(c) : /^@?[A-Za-z0-9_]{4,32}$/.test(c);
@@ -977,14 +999,32 @@ async function contactSubmit(request, env) {
     if ((await env.DB.prepare("SELECT COUNT(*) c FROM msgs WHERE ip_hash=? AND created_at>datetime('now','-1 hour')").bind(h).first()).c >= 3) return j({ error: 'limit' }, 429);
     if ((await env.DB.prepare("SELECT COUNT(*) c FROM msgs WHERE status='new'").first()).c >= 500) return j({ error: 'busy' }, 503);
     const r = await env.DB.prepare('INSERT INTO msgs(name,topic,channel,contact,message,ip_hash) VALUES(?,?,?,?,?,?)').bind(name, v('topic'), ch, c, msg, h).run();
-    return j({ ok: 1, ref: 'MSG-' + String(r.meta.last_row_id).padStart(4, '0') }, 201);
+    const ref = 'MSG-' + String(r.meta.last_row_id).padStart(4, '0');
+    if (env.ZEPTO_KEY) { const tp = ((await msgTopics(env.DB)).find(t => t.id === v('topic')) || {}).ar || v('topic'); await sendMail(env, { to: env.MAIL_NOTIFY || env.MAIL_FROM || 'info@cybers-sa.com', subject: 'استفسار جديد ' + ref + ' - ' + name, replyTo: ch === 'em' ? c : undefined, text: name + ' (' + c + ')\n' + tp + '\n\n' + msg, html: mailHtml({ title: 'استفسار جديد', intro: 'وصلك استفسار جديد عبر الموقع. للرد افتح لوحة الإدارة.', rows: [['رقم الطلب', ref], ['الاسم', hx(name)], ['الموضوع', hx(tp)], ['التواصل', '<span dir="ltr">' + hx(c) + '</span>']], body: msg, btn: ['فتح الاستفسارات', 'https://cybers-sa.com/admin.html'] }) }); }
+    return j({ ok: 1, ref }, 201);
   } catch { return j({ error: 'server' }, 500); }
 }
-async function adminMsgs(request, env, id) {
+async function adminMsgs(request, env, id, seg2) {
   const m = request.method, db = env.DB;
   try {
     await ensureMsgs(db);
-    if (m === 'GET') return j((await db.prepare('SELECT id,name,topic,channel,contact,message,status,created_at FROM msgs ORDER BY id DESC LIMIT 500').all()).results);
+    await db.prepare('CREATE TABLE IF NOT EXISTS mail_log (id INTEGER PRIMARY KEY AUTOINCREMENT, msg_id INTEGER, by_email TEXT, to_email TEXT, subject TEXT, at TEXT)').run();
+    if (m === 'GET' && id === 'cfg') return j({ ready: !!env.ZEPTO_KEY, from: env.MAIL_FROM || 'info@cybers-sa.com' });
+    if (m === 'POST' && id && seg2 === 'reply') {
+      if (!env.ZEPTO_KEY) return j({ error: 'mail_not_configured' }, 503);
+      const row = await db.prepare('SELECT id,name,channel,contact FROM msgs WHERE id=?').bind(id).first();
+      if (!row || row.channel !== 'em' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.contact || '')) return j({ error: 'no_email' }, 400);
+      const b = await request.json().catch(() => ({})), subject = String(b.subject || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 150), body = String(b.body || '').trim().slice(0, 5000);
+      if (!subject || body.length < 3) return j({ error: 'empty' }, 400);
+      const today = new Date().toISOString().slice(0, 10);
+      if (((await db.prepare("SELECT COUNT(*) c FROM mail_log WHERE substr(at,1,10)=?").bind(today).first()).c || 0) >= 50) return j({ error: 'daily_limit' }, 429);
+      const okm = await sendMail(env, { to: row.contact, toName: row.name, subject, text: body, html: mailHtml({ title: 'رد على استفسارك', intro: 'مرحبًا ' + row.name + '،', body, rows: [['رقم الطلب', 'MSG-' + String(row.id).padStart(4, '0')]], foot: 'يمكنك الرد على هذه الرسالة مباشرة وسيصل ردك إلى فريق سايبرز.' }) });
+      if (!okm) return j({ error: 'send_failed' }, 502);
+      await db.prepare('INSERT INTO mail_log(msg_id,by_email,to_email,subject,at) VALUES(?,?,?,?,?)').bind(id, (WHO.get(request) || {}).email || '', row.contact, subject, new Date().toISOString()).run();
+      await db.prepare("UPDATE msgs SET status='done' WHERE id=?").bind(id).run();
+      return j({ ok: 1 });
+    }
+    if (m === 'GET') return j((await db.prepare('SELECT id,name,topic,channel,contact,message,status,created_at,(SELECT COUNT(*) FROM mail_log l WHERE l.msg_id=msgs.id) mr FROM msgs ORDER BY id DESC LIMIT 500').all()).results);
     if (m === 'PUT' && id) { const b = await request.json(); if (!MSG_ST.includes(b.status)) return j({ error: 'bad' }, 400); await db.prepare('UPDATE msgs SET status=? WHERE id=?').bind(b.status, id).run(); return j({ ok: 1 }); }
     if (m === 'DELETE' && id) { await db.prepare('DELETE FROM msgs WHERE id=?').bind(id).run(); return j({ ok: 1 }); }
   } catch { return j({ error: 'server' }, 500); }
@@ -1165,7 +1205,7 @@ export default {
       if (seg[3] === 'links') return adminLinks(request, env);
       if (seg[3] === 'ui') return adminUi(request, env);
       if (seg[3] === 'bio') return adminBio(request, env, seg[4]);
-      if (seg[3] === 'msgs') return adminMsgs(request, env, seg[4]);
+      if (seg[3] === 'msgs') return adminMsgs(request, env, seg[4], seg[5]);
       if (seg[3] === 'topics') return adminTopics(request, env);
       if (seg[3] === 'afields') return adminAf(request, env);
       if (seg[3] === 'certs') return adminCerts(request, env, seg[4]);
