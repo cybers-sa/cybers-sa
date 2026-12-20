@@ -211,7 +211,7 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 async function ensureSub(db) {
   await db.prepare(SUB_SQL).run();
-  if (!subMig) { await addCols(db, 'submissions', { delivery: 'live', tfrom: '', tto: '', org_link: '' }); subMig = true; }
+  if (!subMig) { await addCols(db, 'submissions', { delivery: 'live', tfrom: '', tto: '', org_link: '', decided_at: '' }); subMig = true; }
 }
 
 async function submit(request, env) {
@@ -245,16 +245,17 @@ async function adminSubs(request, env, parts) {
   try {
     await ensureSub(db);
     await migrate(db);
-    if (m === 'GET') return j((await db.prepare("SELECT id,type,title_ar,title_en,city,mode,delivery,start_date,end_date,deadline,org,link,contact,notes,created_at,tfrom,tto,org_link FROM submissions WHERE status='pending' ORDER BY id DESC").all()).results);
+    if (m === 'GET') return j((await db.prepare("SELECT id,type,title_ar,title_en,city,mode,delivery,start_date,end_date,deadline,org,link,contact,notes,created_at,tfrom,tto,org_link,status,decided_at FROM submissions ORDER BY id DESC LIMIT 600").all()).results);
     if (m === 'POST' && id && act === 'approve') {
-      const s = await db.prepare("SELECT * FROM submissions WHERE id=? AND status='pending'").bind(id).first();
+      const s = await db.prepare("SELECT * FROM submissions WHERE id=? AND status IN ('pending','rejected')").bind(id).first();
       if (!s) return j({ error: 'not found' }, 404);
       await db.prepare('INSERT INTO events(type,title_ar,title_en,city,mode,delivery,start_date,end_date,deadline,org,link,closed,published,tfrom,tto,org_link) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,1,?,?,?)')
         .bind(s.type, s.title_ar, s.title_en, s.city, s.mode, s.delivery || 'live', s.start_date, s.end_date, s.deadline, s.org || '', s.link, s.tfrom || '', s.tto || '', s.org_link || '').run();
-      await db.prepare("UPDATE submissions SET status='approved' WHERE id=?").bind(id).run();
+      await db.prepare("UPDATE submissions SET status='approved',decided_at=datetime('now') WHERE id=?").bind(id).run();
       return j({ ok: 1 });
     }
-    if (m === 'DELETE' && id) { await db.prepare("UPDATE submissions SET status='rejected' WHERE id=?").bind(id).run(); return j({ ok: 1 }); }
+    if (m === 'POST' && id && act === 'restore') { await db.prepare("UPDATE submissions SET status='pending',decided_at='' WHERE id=? AND status='rejected'").bind(id).run(); return j({ ok: 1 }); }
+    if (m === 'DELETE' && id) { await db.prepare("UPDATE submissions SET status='rejected',decided_at=datetime('now') WHERE id=? AND status='pending'").bind(id).run(); return j({ ok: 1 }); }
   } catch { return j({ error: 'server' }, 500); }
   return j({ error: 'bad request' }, 400);
 }
