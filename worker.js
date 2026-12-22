@@ -240,6 +240,90 @@ async function submit(request, env) {
   } catch { return j({ error: 'server' }, 500); }
 }
 
+
+/* ---- تسجيل خصومات INE ---- */
+let ineReady = false;
+const ineTok = () => [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join('');
+async function ineCfg(db) { const o = {}; for (const r of (await db.prepare("SELECT k,v FROM ine_cfg").all()).results) o[r.k] = r.v; return { token: o.token || '', open: o.open !== '0' }; }
+const INE_SEED = ['4 Months of Training + eJPT', '3 Months Professional + 1 Certification', '6 Months Professional + 1 Certification', '12 Months Professional + 1 Certification'];
+async function ensureIne(db) {
+  if (ineReady) return;
+  await db.prepare("CREATE TABLE IF NOT EXISTS ine_offers (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, active INTEGER DEFAULT 1, sort INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS ine_regs (id INTEGER PRIMARY KEY AUTOINCREMENT, offer_id INTEGER, offer_title TEXT, name TEXT, email TEXT, status TEXT DEFAULT 'new', note TEXT DEFAULT '', ip_hash TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS ux_ine_reg ON ine_regs(email, offer_id)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS ine_cfg (k TEXT PRIMARY KEY, v TEXT)").run();
+  await db.prepare("INSERT OR IGNORE INTO ine_cfg(k,v) VALUES('open','1')").run();
+  await db.prepare("INSERT OR IGNORE INTO ine_cfg(k,v) VALUES('token',?)").bind(ineTok()).run();
+  const c = await db.prepare("SELECT COUNT(*) c FROM ine_offers").first();
+  if (!c.c) for (let i = 0; i < INE_SEED.length; i++) await db.prepare("INSERT INTO ine_offers(title,sort) VALUES(?,?)").bind(INE_SEED[i], i + 1).run();
+  ineReady = true;
+}
+async function ineOffers(env, request) {
+  try {
+    await ensureIne(env.DB);
+    const cf = await ineCfg(env.DB), k = new URL(request.url).searchParams.get('k') || '';
+    if (!cf.token || k !== cf.token) return j({ error: 'link' }, 403);
+    if (!cf.open) return new Response('[]', { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    return new Response(JSON.stringify((await env.DB.prepare("SELECT id,title FROM ine_offers WHERE active=1 ORDER BY sort,id").all()).results), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  } catch { return j({ error: 'server' }, 500); }
+}
+async function ineRegister(request, env) {
+  if (Number(request.headers.get('content-length') || 0) > 3000) return j({ error: 'size' }, 413);
+  let b; try { b = await request.json(); } catch { return j({ error: 'bad' }, 400); }
+  if (b.website) return j({ ok: 1 });
+  if (!b.consent) return j({ error: 'consent' }, 400);
+  if (Date.now() - Number(b.t || 0) < 3000) return j({ error: 'fast' }, 429);
+  const name = String(b.name ?? '').trim().slice(0, 80), email = String(b.email ?? '').trim().toLowerCase().slice(0, 120), email2 = String(b.email2 ?? '').trim().toLowerCase();
+  if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return j({ error: 'invalid' }, 400);
+  if (email !== email2) return j({ error: 'mismatch' }, 400);
+  try {
+    const db = env.DB; await ensureIne(db);
+    const cf = await ineCfg(db);
+    if (!cf.token || String(b.k || '') !== cf.token) return j({ error: 'link' }, 403);
+    if (!cf.open) return j({ error: 'closed' }, 403);
+    const o = await db.prepare("SELECT id,title FROM ine_offers WHERE id=? AND active=1").bind(Number(b.offer) || 0).first();
+    if (!o) return j({ error: 'offer' }, 400);
+    const ip = request.headers.get('CF-Connecting-IP') || '';
+    const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip + (env.POLICY_AUD || ''))))].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 32);
+    const r = await db.prepare("SELECT COUNT(*) c FROM ine_regs WHERE ip_hash=? AND created_at>datetime('now','-1 hour')").bind(h).first();
+    if (r.c >= 5) return j({ error: 'limit' }, 429);
+    await db.prepare("INSERT OR IGNORE INTO ine_regs(offer_id,offer_title,name,email,ip_hash) VALUES(?,?,?,?,?)").bind(o.id, o.title, name, email, h).run();
+    return j({ ok: 1 }, 201);
+  } catch { return j({ error: 'server' }, 500); }
+}
+async function adminIne(request, env, a, id) {
+  const m = request.method, db = env.DB;
+  try {
+    await ensureIne(db);
+    if (m === 'GET') {
+      await ensureStats(db);
+      const offers = (await db.prepare("SELECT o.id,o.title,o.active,o.sort,(SELECT COUNT(*) FROM ine_regs r WHERE r.offer_id=o.id) n FROM ine_offers o ORDER BY o.sort,o.id").all()).results;
+      const regs = (await db.prepare("SELECT id,offer_id,offer_title,name,email,status,note,created_at FROM ine_regs ORDER BY id DESC LIMIT 2000").all()).results;
+      const v = await db.prepare("SELECT COALESCE(SUM(n),0) n FROM stats WHERE kind='iv'").first();
+      return j({ offers, regs, views: v.n || 0, cfg: await ineCfg(db) });
+    }
+    let b = {}; try { b = await request.json(); } catch {}
+    if (m === 'PUT' && a === 'cfg') { await db.prepare("UPDATE ine_cfg SET v=? WHERE k='open'").bind(b.open ? '1' : '0').run(); return j({ ok: 1 }); }
+    if (m === 'POST' && a === 'rotate') { await db.prepare("UPDATE ine_cfg SET v=? WHERE k='token'").bind(ineTok()).run(); return j({ ok: 1 }); }
+    if (m === 'POST' && a === 'offers') {
+      const t = String(b.title ?? '').trim().slice(0, 120); if (!t) return j({ error: 'invalid' }, 400);
+      const mx = await db.prepare("SELECT COALESCE(MAX(sort),0) m FROM ine_offers").first();
+      await db.prepare("INSERT INTO ine_offers(title,sort) VALUES(?,?)").bind(t, mx.m + 1).run(); return j({ ok: 1 });
+    }
+    if (m === 'PUT' && a === 'offers' && id) {
+      if (b.title !== undefined) { const t = String(b.title).trim().slice(0, 120); if (!t) return j({ error: 'invalid' }, 400); await db.prepare("UPDATE ine_offers SET title=? WHERE id=?").bind(t, id).run(); }
+      if (b.active !== undefined) await db.prepare("UPDATE ine_offers SET active=? WHERE id=?").bind(b.active ? 1 : 0, id).run();
+      return j({ ok: 1 });
+    }
+    if (m === 'PUT' && a === 'regs' && id) {
+      if (b.status !== undefined) { if (!['new', 'done'].includes(b.status)) return j({ error: 'invalid' }, 400); await db.prepare("UPDATE ine_regs SET status=? WHERE id=?").bind(b.status, id).run(); }
+      if (b.note !== undefined) await db.prepare("UPDATE ine_regs SET note=? WHERE id=?").bind(String(b.note).slice(0, 300), id).run();
+      return j({ ok: 1 });
+    }
+  } catch { return j({ error: 'server' }, 500); }
+  return j({ error: 'bad request' }, 400);
+}
+
 async function adminSubs(request, env, parts) {
   const [id, act] = parts, m = request.method, db = env.DB;
   try {
@@ -774,7 +858,7 @@ async function jobPage(request, env, id) {
 const STAT_SQL = ["CREATE TABLE IF NOT EXISTS stats (day TEXT, kind TEXT, key TEXT, n INTEGER DEFAULT 0, PRIMARY KEY(day, kind, key))", "CREATE TABLE IF NOT EXISTS seen (day TEXT, h TEXT, PRIMARY KEY(day, h))"];
 let statsReady = false;
 async function ensureStats(db) { if (statsReady) return; for (const q of STAT_SQL) await db.prepare(q).run(); statsReady = true; }
-const SK = ['v', 'ev', 'reg', 'sh', 'jo', 'ja', 'jx', 's', 'cp', 'ct', 'cto', 'ctg', 'cpo', 'bv', 'bl', 'cm', 'ab'];
+const SK = ['v', 'ev', 'reg', 'sh', 'jo', 'ja', 'jx', 's', 'cp', 'ct', 'cto', 'ctg', 'cpo', 'bv', 'bl', 'cm', 'ab', 'iv'];
 const bump = (db, day, kind, key) => db.prepare('INSERT INTO stats(day,kind,key,n) VALUES(?,?,?,1) ON CONFLICT(day,kind,key) DO UPDATE SET n=n+1').bind(day, kind, key).run();
 async function track(request, env) {
   const ok = () => new Response(null, { status: 204 });
@@ -790,7 +874,7 @@ async function track(request, env) {
   if (k === 'bl' && !/^\d{1,9}$/.test(key)) return ok();
   if (k === 'cpo' && !/^[a-z]{2,8}$/.test(key)) return ok();
   if (k === 's') { key = key.toLowerCase(); if (key.length < 2) return ok(); }
-  if (k === 'v' || k === 'cp' || k === 'ct' || k === 'bv' || k === 'cm') key = '';
+  if (k === 'v' || k === 'iv' || k === 'cp' || k === 'ct' || k === 'bv' || k === 'cm') key = '';
   try {
     const db = env.DB, day = todayRiyadh();
     await ensureStats(db);
@@ -1173,6 +1257,8 @@ export default {
     if (m === 'GET' && /^\/j\/\d+$/.test(p)) return jobPage(request, env, p.split('/')[2]);
     if (p === '/api/submit' && m === 'POST') return submit(request, env);
     if (p === '/api/contact' && m === 'POST') return contactSubmit(request, env);
+    if (p === '/api/ine/offers' && m === 'GET') return ineOffers(env, request);
+    if (p === '/api/ine/register' && m === 'POST') return ineRegister(request, env);
     if (p === '/api/topics' && m === 'GET') return publicTopics(env);
     if (p === '/api/afields' && m === 'GET') return publicAf(env, new URL(request.url).searchParams.get('job'));
     if (p === '/api/t' && m === 'POST') return track(request, env);
@@ -1195,6 +1281,7 @@ export default {
       if (seg[3] === 'dash') return adminDash(env, who);
       if (seg[3] === 'badges') return adminBadges(request, env, who);
       if (seg[3] === 'nominations') { if (!who.owner && lvl(who.perms || {}, 'nm') < 1) return new Response('Forbidden', { status: 403 }); return adminNoms(request, env, seg[4], seg[5], seg[6], who); }
+      if (seg[3] === 'ine') return who.owner ? adminIne(request, env, seg[4], seg[5]) : new Response('Forbidden', { status: 403 });
       if (seg[3] === 'staff') return who.owner ? adminStaff(request, env, seg[4]) : new Response('Forbidden', { status: 403 });
       if (!who.owner && seg[3] === 'afields' && m !== 'GET') return new Response('Forbidden', { status: 403 });
       if (!who.owner && seg[3] === 'afields' && !(who.perms.jb || who.perms.ap)) return new Response('Forbidden', { status: 403 });

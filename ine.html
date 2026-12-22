@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>عروض مجتمع سايبرز الحصرية | INE</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="description" content="سجّل اهتمامك بعروض INE الحصرية لمجتمع سايبرز | Exclusive INE offers for the Cybers_SA community">
+<link rel="icon" type="image/jpeg" href="/logo.jpg">
+<meta name="theme-color" content="#050514">
+<script>try{if(localStorage.getItem("theme")=="dark")document.documentElement.dataset.theme="dark"}catch{}</script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4f4fa;--card:#fff;--text:#0b0b2a;--muted:#55557a;--line:#d9d9ee;--accent:#2a2aa8;--bad:#c0392b;--ok:#1a8f5c}
+:root[data-theme="dark"]{--bg:#050514;--card:#0e0e2e;--text:#ececf4;--muted:#9a9ac4;--line:#25256a;--accent:#a3a3ff;--bad:#ff8080;--ok:#4fd6a0}
+*{box-sizing:border-box}
+html,body{overflow-x:hidden}body{margin:0;background:var(--bg);color:var(--text);font-family:'IBM Plex Sans Arabic',system-ui,Segoe UI,Arial,sans-serif;line-height:1.8}
+a{color:var(--accent)}
+.wrap{max-width:640px;margin:auto;padding:0 18px}
+header{border-bottom:1px solid var(--line);background:var(--card)}
+.nav{display:flex;align-items:center;justify-content:space-between;height:62px;gap:10px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--text);text-decoration:none}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:7px 12px;font:inherit;font-size:14px;cursor:pointer}
+.tools{display:flex;gap:8px}
+h1{font-size:26px;margin:28px 0 4px}
+.sub{color:var(--muted);margin:0 0 18px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:16px}
+label.l{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
+input[type=text],input[type=email]{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);font:inherit}
+input[type=email]{direction:ltr;text-align:left}
+.offers{display:grid;gap:8px}
+.of{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;background:var(--bg)}
+.of:has(input:checked){border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.of bdi{font-weight:600;direction:ltr}
+.note{background:#f5a52418;border:1px solid #f5a52455;border-radius:12px;padding:10px 12px;font-size:14px;color:var(--text);margin-top:8px}
+.cs{display:flex;gap:8px;align-items:flex-start;font-size:14px;color:var(--muted);margin-top:16px}
+.go{width:100%;margin-top:18px;border:0;border-radius:12px;background:var(--accent);color:var(--bg);font:inherit;font-weight:700;padding:13px;cursor:pointer}
+.go:disabled{opacity:.6;cursor:wait}
+.msg{margin-top:12px;font-size:14px}.msg.e{color:var(--bad)}.msg.o{color:var(--ok)}
+input.hp{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;border:0!important;overflow:hidden;clip-path:inset(50%);opacity:0;pointer-events:none}
+footer{margin:30px 0;color:var(--muted);font-size:13px;text-align:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="wrap nav">
+  <a class="brand" href="/"><img src="/logo.jpg" alt="Cybers_SA" width="40" height="40" style="border-radius:10px;display:block"><span>Cybers_SA</span></a>
+  <div class="tools"><button class="btn" id="lang" type="button">EN</button><button class="btn" id="theme" type="button" aria-label="theme">◐</button></div>
+</div></header>
+<main class="wrap">
+<h1 data-i="h">عروض مجتمع سايبرز الحصرية من INE</h1>
+<p class="sub" data-i="s">سجّل اهتمامك واختر العرض المناسب لك.</p>
+<form class="box" id="f" novalidate>
+  <div id="closed" hidden class="msg e" data-i="closed">التسجيل مغلق حاليًا.</div>
+  <div id="body">
+  <label class="l" data-i="of">اختر العرض</label>
+  <div class="offers" id="offers"></div>
+  <label class="l" for="nm" data-i="nm">الاسم</label>
+  <input type="text" id="nm" maxlength="80" autocomplete="name">
+  <label class="l" for="em" data-i="em">البريد المسجّل في INE</label>
+  <input type="email" id="em" maxlength="120" autocomplete="email" inputmode="email">
+  <label class="l" for="em2" data-i="em2">أعد كتابة البريد للتأكيد</label>
+  <input type="email" id="em2" maxlength="120" autocomplete="off" inputmode="email">
+  <div class="note" data-i="note">اكتب نفس البريد الذي تستخدمه في حسابك على INE بالضبط، حتى يُطبَّق الخصم على حسابك.</div>
+  <input class="hp" type="text" id="web" tabindex="-1" autocomplete="off" aria-hidden="true">
+  <label class="cs"><input type="checkbox" id="cn"><span><span data-i="cn">أوافق على حفظ اسمي وبريدي لغرض التواصل بخصوص العرض، حسب</span> <a href="/legal#privacy" target="_blank" rel="noopener" data-i="pv">سياسة الخصوصية</a></span></label>
+  <button class="go" id="go" type="button" data-i="go">تسجيل</button>
+  <div class="msg" id="m" role="status"></div>
+  </div>
+</form>
+<footer>Cybers_SA</footer>
+</main>
+<script>
+const $=s=>document.querySelector(s),T0=Date.now(),K=new URLSearchParams(location.search).get("k")||"";
+const D={ar:{h:"عروض مجتمع سايبرز الحصرية من INE",s:"سجّل اهتمامك واختر العرض المناسب لك.",of:"اختر العرض",nm:"الاسم",em:"البريد المسجّل في INE",em2:"أعد كتابة البريد للتأكيد",note:"اكتب نفس البريد الذي تستخدمه في حسابك على INE بالضبط، حتى يُطبَّق الخصم على حسابك.",cn:"أوافق على حفظ اسمي وبريدي لغرض التواصل بخصوص العرض، حسب",pv:"سياسة الخصوصية",go:"تسجيل",closed:"التسجيل مغلق حاليًا.",bad:"الرابط غير صالح أو منتهي.",eo:"اختر عرضًا",en:"اكتب اسمك",ee:"اكتب بريدًا صحيحًا",ex:"البريدان غير متطابقين",ec:"يرجى الموافقة للمتابعة",ok:"تم تسجيل طلبك ✓ سنتواصل معك على بريدك.",er:"تعذر التسجيل، حاول لاحقًا",el:"محاولات كثيرة، حاول بعد قليل"},
+en:{h:"Exclusive INE offers for the Cybers_SA community",s:"Register your interest and pick the offer you want.",of:"Choose an offer",nm:"Name",em:"Email registered with INE",em2:"Re-enter your email",note:"Enter exactly the same email you use for your INE account so the discount applies to it.",cn:"I agree to my name and email being stored to contact me about this offer, per the",pv:"Privacy Policy",go:"Register",closed:"Registration is currently closed.",bad:"This link is invalid or expired.",eo:"Choose an offer",en:"Enter your name",ee:"Enter a valid email",ex:"The two emails do not match",ec:"Please agree to continue",ok:"Registered ✓ We will contact you by email.",er:"Could not register, try again later",el:"Too many attempts, try again later"}};
+let lang="ar";try{if(localStorage.getItem("lang")=="en")lang="en"}catch{}
+function ui(){const t=D[lang];document.documentElement.lang=lang;document.documentElement.dir=lang=="ar"?"rtl":"ltr";$("#lang").textContent=lang=="ar"?"EN":"عربي";document.querySelectorAll("[data-i]").forEach(e=>e.textContent=t[e.dataset.i]);document.title=t.h+" | Cybers_SA"}
+$("#lang").onclick=()=>{lang=lang=="ar"?"en":"ar";try{localStorage.setItem("lang",lang)}catch{};ui()};
+$("#theme").onclick=()=>{const d=document.documentElement.dataset.theme=="dark";if(d)delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme="dark";try{localStorage.setItem("theme",d?"light":"dark")}catch{}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ui();
+fetch("/api/ine/offers?k="+encodeURIComponent(K)).then(async r=>{if(r.status==403){$("#body").hidden=true;$("#closed").hidden=false;$("#closed").dataset.i="bad";ui();return null}return r.json()}).then(a=>{if(a===null)return;fetch("/api/t",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({k:"iv"}),keepalive:true}).catch(()=>{});if(!Array.isArray(a)||!a.length){$("#body").hidden=true;$("#closed").hidden=false;return}
+ $("#offers").innerHTML=a.map(o=>`<label class="of"><input type="radio" name="of" value="${+o.id}"><bdi>${esc(o.title)}</bdi></label>`).join("")}).catch(()=>{$("#body").hidden=true;$("#closed").hidden=false});
+const msg=(k,c)=>{const m=$("#m");m.className="msg "+(c||"e");m.textContent=D[lang][k]||k};
+$("#go").onclick=async()=>{const t=D[lang],of=document.querySelector('input[name=of]:checked'),nm=$("#nm").value.trim(),em=$("#em").value.trim().toLowerCase(),em2=$("#em2").value.trim().toLowerCase();
+ if(!of)return msg("eo");if(nm.length<2)return msg("en");if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em))return msg("ee");if(em!==em2)return msg("ex");if(!$("#cn").checked)return msg("ec");
+ $("#go").disabled=true;
+ try{const r=await fetch("/api/ine/register",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({k:K,offer:+of.value,name:nm,email:em,email2:em2,consent:1,website:$("#web").value,t:T0})});
+  if(r.ok){msg("ok","o");$("#f").querySelectorAll("input,button").forEach(e=>e.disabled=true)}else if(r.status==429)msg("el");else msg("er")}catch{msg("er")}
+ $("#go").disabled=$("#m").classList.contains("o")};
+</script>
+</body>
+</html>
