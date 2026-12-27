@@ -227,9 +227,11 @@ const nph=x=>{let n=String(x||"").replace(/[\s\-().\u200e\u200f]/g,"").replace(/
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const DAY=864e5;
 const loc=e=>!e.city&&!e.place?"":!e.city?e.place:e.city=="x"?(e.place||CITY[lang].x):CITY[lang][e.city]+(e.place?" · "+e.place:"");
-const tmLine=e=>e.tf||e.tt?` · 🕒 ${esc(e.tf||"")}${e.tf&&e.tt?" – ":""}${esc(e.tt||"")}`:"";
-const dateLine=(e,t)=>e.delivery=="cont"?`<span>🎓 ${t.cont}</span>`:e.delivery=="self"?`<span>🎓 ${t.self}${e.end?` · ${t.until} ${esc(e.end)}`:""}</span>`:(e.start?`<span>📅 ${e.end&&e.end!=e.start?"":t.starts+" "}${esc(e.start)}${e.end&&e.end!=e.start?(lang=="ar"?" ← ":" → ")+esc(e.end):""}${tmLine(e)}</span>`:e.end?`<span>📅 ${t.ends} ${esc(e.end)}${tmLine(e)}</span>`:"");
-const byStart=(a,b)=>(b.pin?1:0)-(a.pin?1:0)||(a.start||a.deadline||"9999").localeCompare(b.start||b.deadline||"9999")||(a.end||"9999").localeCompare(b.end||"9999")||(a.id-b.id);
+const ltr=x=>`<bdi dir="ltr">${esc(x)}</bdi>`;
+const tmLine=e=>e.tf||e.tt?` · 🕒 <bdi dir="ltr">${esc(e.tf||"")}${e.tf&&e.tt?" – ":""}${esc(e.tt||"")}</bdi>`:"";
+const dateLine=(e,t)=>e.delivery=="cont"?`<span>🎓 ${t.cont}</span>`:e.delivery=="self"?`<span>🎓 ${t.self}${e.end?` · ${t.until} ${ltr(e.end)}`:""}</span>`:(e.start?`<span>📅 ${e.end&&e.end!=e.start?"":t.starts+" "}${ltr(e.start)}${e.end&&e.end!=e.start?(lang=="ar"?" ← ":" → ")+ltr(e.end):""}${tmLine(e)}</span>`:e.end?`<span>📅 ${t.ends} ${ltr(e.end)}${tmLine(e)}</span>`:"");
+const dk=e=>e.start||e.end||e.deadline||"";
+const byStart=(a,b)=>((a.s=="ended")-(b.s=="ended"))||(b.pin?1:0)-(a.pin?1:0)||dk(b).localeCompare(dk(a))||(b.id-a.id);
 function st(e){const n=new Date(new Date().toDateString()),a=e.end||e.start||e.deadline,b=e.deadline||e.start,en=a?new Date(a):null,dl=b?new Date(b):null;
  if(en&&en<n)return"ended";if(e.closed||(dl&&dl<n))return"closed";if(dl&&(dl-n)/DAY<=3)return"soon";return"open"}
 function list(){
